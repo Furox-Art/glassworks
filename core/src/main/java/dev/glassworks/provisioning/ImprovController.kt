@@ -99,7 +99,8 @@ object ImprovController {
     val setupFacts: ImprovFacts
         get() {
             val s = session
-            if (!initialized || s == null) return ImprovFacts(startError = startError, expired = expired)
+            // A start that failed without the adapter's own reason is said in the panel's words, when shown.
+            if (!initialized || s == null) return ImprovFacts(startError = startError ?: if (didntStart) T("provisioning.improv.didnt_start") else null, expired = expired)
             return ImprovFacts(
                 running = true,
                 advertising = advertising,
@@ -134,6 +135,8 @@ object ImprovController {
     private val clients = HashSet<String>()
     /** Why the last start failed / advertising stopped by itself; cleared by the next start. */
     private var startError: String? = null
+    /** The last start failed with no reason of the adapter's: the setup screen says "Bluetooth didn't start". */
+    private var didntStart = false
     /** The last Bluetooth setup window closed on its timeout (cleared on next start or explicit stop). */
     private var expired = false
     /** The Wi-Fi attempt in flight belongs to the installer (progress goes there), not to Improv. */
@@ -230,15 +233,16 @@ object ImprovController {
         val s = ImprovSelfAuth.session(effects, input)
         session = s
         reason = why; auto = isAuto; failure = null; failureRestored = null; progress = null; provisionedUrl = null; connectingSsid = ""; joinPath.sessionStarted()
-        startError = null; expired = false; advertising = false; clients.clear()
+        startError = null; didntStart = false; expired = false; advertising = false; clients.clear()
         windowEndsAt = now + WINDOW_MS
         s.start(requireAuthorization = !selfAuth, now = now)
         if (!server.start(s.state, s.capabilities)) {
             session = null
             overlay.hide()
             status = "failed to start"
-            if (startError == null) startError = "Bluetooth didn't start"
-            Log.w(TAG, "Improv didn't start: $startError ($why)")
+            // The setup screen says it in the panel's words ([setupFacts]); the log stays English.
+            if (startError == null) didntStart = true
+            Log.w(TAG, "Improv didn't start: ${startError ?: "Bluetooth didn't start"} ($why)")
             notifyHost()
             return
         }
