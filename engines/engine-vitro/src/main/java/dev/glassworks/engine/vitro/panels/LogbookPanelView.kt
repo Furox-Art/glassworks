@@ -79,6 +79,13 @@ internal class LogbookPanelView(
         results.removeAllViews()
     }
 
+    /** A first event replaces the connection, including its budget and any render already posted to main. */
+    private class Connection(limit: Long) {
+        val remaining = AtomicLong(limit / LogbookFeed.BYTES_PER_ROW)
+        val feed = LogbookFeed(limit) // Worker only. The main thread gets immutable snapshots.
+        val pending = AtomicReference<List<LogbookEntry>?>()
+    }
+
     override fun load() {
         cancelLoad()
         val gen = generation
@@ -88,11 +95,7 @@ internal class LogbookPanelView(
         results.addView(FrameLayout(context).apply {
             addView(HaSpinner(ctx, 48f), FrameLayout.LayoutParams(ctx.px(48f), ctx.px(48f), Gravity.CENTER))
         }, LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        // A reconnect starts a fresh stream. Only the worker reads or mutates the feed. Posted lists are immutable.
-        var feed = LogbookFeed(limit)
-        // HA can send many chunks before the UI gets a frame. Retain only the latest complete snapshot.
-        val pending = AtomicReference<List<LogbookEntry>?>()
-        val remaining = AtomicLong(limit / LogbookFeed.BYTES_PER_ROW)
+        val current = AtomicReference(Connection(limit))
         unsubscribe = ctx.subscribeWsFresh({
             JSONObject().put("type", "logbook/event_stream")
                 .put("start_time", HaGraph.isoString(range.startMs))
@@ -100,15 +103,16 @@ internal class LogbookPanelView(
                 .apply { if (range.entityIds.isNotEmpty()) put("entity_ids", JSONArray(range.entityIds)) }
         }, event@{ message, first ->
             if (generation != gen) return@event
+            val stream = if (first) Connection(limit).also(current::set) else current.get()
+            fun active() = generation == gen && current.get() === stream
             // Reserve the chunk before queueing it. Otherwise a slow parser could retain an unbounded
             // backlog of JSON messages before the feed discovers it has exceeded the heap budget.
             val events = message.optJSONArray("events")
             val count = events?.length()?.toLong() ?: 0L
-            if (first) remaining.set(limit / LogbookFeed.BYTES_PER_ROW)
-            val available = remaining.getAndAdd(-count)
+            val available = stream.remaining.getAndAdd(-count)
             if (available < count) {
                 if (available >= 0) ctx.main.post {
-                    if (generation == gen) {
+                    if (active()) {
                         cancelLoad()
                         toFrontend()
                     }
@@ -116,11 +120,11 @@ internal class LogbookPanelView(
                 return@event
             }
             worker.execute {
-                if (generation != gen || remaining.get() < 0) return@execute
-                if (first) feed = LogbookFeed(limit)
-                feed.take(LogbookCardView.parseInOrder(events))
-                if (pending.getAndSet(feed.entries) == null) ctx.main.post {
-                    if (generation == gen) pending.getAndSet(null)?.let(::render)
+                if (!active() || stream.remaining.get() < 0) return@execute
+                stream.feed.take(LogbookCardView.parseInOrder(events))
+                // Coalesce only within this connection. A late snapshot cannot displace a newer stream's rows.
+                if (stream.pending.getAndSet(stream.feed.entries) == null) ctx.main.post {
+                    if (active()) stream.pending.getAndSet(null)?.let(::render)
                 }
             }
         }, { error ->
