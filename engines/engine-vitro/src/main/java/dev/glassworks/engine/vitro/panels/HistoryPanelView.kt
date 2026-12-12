@@ -69,6 +69,13 @@ internal class HistoryPanelView(
         unsubscribe?.invoke()
         unsubscribe = null
         stream = null
+        // The new dates are already visible. Drop the previous range before asynchronous source resolution.
+        stateHistory = null
+        statistics = null
+        streamed = null
+        statsAnswer = null
+        statsDone = false
+        results.removeAllViews()
     }
 
     /**
@@ -106,11 +113,6 @@ internal class HistoryPanelView(
     /** `_getHistory` and `_getStats`: the stream for the range, and the hourly statistics from an hour before it. */
     override fun load() {
         val gen = generation
-        stateHistory = null
-        statistics = null
-        streamed = null
-        statsAnswer = null
-        statsDone = false
         val ids = sourceIds
         if (ids.isEmpty()) return showEmpty(hasTargets = query.targetCount > 0)
         followTargets(ids)

@@ -57,6 +57,20 @@ class RecorderStorageTest {
         storage.close()
     }
 
+    @Test fun aFailedPrewarmDoesNotPreventTheNextMountFromReadingSuccessfully() {
+        engine.recorderResponse = { it(null) }
+        storage.warm(first)
+        shadowOf(main).idle()
+        engine.recorderResponse = { it(JSONObject().put("historyPickedValue", """{"entity_id":"light.recovered"}""")) }
+        val results = mutableListOf<String?>()
+        storage.mount(first) { results += it?.applyTo(HistoryQuery.of("/history", 0))?.entityIds?.single() }
+        shadowOf(main).idle()
+        assertEquals(listOf("light.recovered"), results)
+        assertEquals(2, engine.recorderReads.size)
+        assertEquals("light.recovered", read(first))
+        storage.close()
+    }
+
     @Test fun signOutDiscardsBothPrewarmAndPendingMount() {
         var reply: ((JSONObject?) -> Unit)? = null
         engine.recorderResponse = { reply = it }

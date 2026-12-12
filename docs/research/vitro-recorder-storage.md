@@ -79,24 +79,35 @@ describe this emulator and fixture. A live home's network latency will vary.
 
 ## How to reproduce
 
-Use the pinned frontend and `startFake` in `tools/vitro-parity/lib/fake.mjs`
-twice. Forward each temporary port to the same port on a disposable emulator.
-The temporary instrumentation probe used the repo's `ParityActivity` and
-`GeckoEngine`. Its command shape was
+The opt-in [RecorderStorageProbe](../../engines/engine-vitro/src/androidTest/java/dev/glassworks/engine/vitro/device/RecorderStorageProbe.kt)
+uses the production helper. It reports ten read times from fresh, alternating
+sessions and skips without the two ports. It never prints or writes preferences.
+
+On a disposable emulator, run two instances of the parity harness's fake HA
+with `startFake` from `tools/vitro-parity/lib/fake.mjs`. Use the pinned
+frontend. Install the device parity test APK and set `PORT_A` and `PORT_B`
+to the two temporary server ports. On the host, run
 
 ```sh
+for port in "$PORT_A" "$PORT_B"; do
+  "$ADB" -s "$AVD" reverse "tcp:$port" "tcp:$port"
+done
 "$ADB" -s "$AVD" shell am instrument -w -r \
-  -e class dev.glassworks.engine.vitro.device.C2bProbe -e a "$PORT_A" -e b "$PORT_B" \
+  -e class dev.glassworks.engine.vitro.device.RecorderStorageProbe \
+  -e recorder_probe "$PORT_A,$PORT_B" \
   dev.glassworks.engine.vitro.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The write probe was test-only and is not shipped. To repeat it, use a test
-extension to set the four JSON strings on the favicon, verify the exact
-top-level origin and read them back through the port. Open `/history` and
-`/logbook` against the fixture, check the mounted targets and filters, then
-alternate homes. End instrumentation after each delay and compare the next
-process's first read. Only the disposable Gecko profile changes. Discard its
-data image and stop the fake homes afterwards.
+Session zero includes startup. Session one is the second origin. Repeat
+in a fresh process for each cold sample.
+
+The original write and forced-exit checks are manual. On each fake origin
+open HA in the same emulator profile, pick different entities and filters
+in each panel and reopen both panels. Check the four JSON values in
+Gecko's storage inspector and compare the two panels with their own origin's
+values. To test forced exit, change the selection, read it back immediately,
+end the process after each delay and compare the next process's first read.
+Discard the data image and stop the fake homes when finished.
 
 ## Open questions
 

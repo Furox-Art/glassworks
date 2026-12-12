@@ -981,13 +981,14 @@ class VitroEngine(
             currentUrl?.let { if (it != url) remember(it) }
             currentUrl = url
 
-            // HA's History panel, natively where Vitro draws it (NativePanels, #1736); any other page closes it.
-            NativePanels.close(vitroView); if (!LovelaceParser.isDashboardUrl(url) && onPanelsHa(url) && openNativePanel(url)) return
+            NativePanels.close(vitroView)
             // Only the panel's own Home Assistant has dashboards. Any other address (a card's link to a web page, an
             // island's) is a page, shown as it is, as HA's frontend opens an outside URL. So is a Home, Lights or Climate panel page Vitro doesn't draw.
             if (!LovelaceParser.isDashboardUrl(url) || !onPanelsHa(url) || StrategyPanels.webOnly(url) ||
                 HomeDashboardStrategy.webOnly(url, client?.haConfig?.takeIf { OAuth.origin(url) == currentOrigin })) {
+                // A config refresh must not reclaim the URL while a recorder panel awaits its preferences.
                 leaveNativeDashboard()
+                if (onPanelsHa(url) && openNativePanel(url)) return
                 openInFallback(url, VitroDrawing.NOT_A_DASHBOARD_PAGE)
                 return
             }
@@ -1504,8 +1505,8 @@ class VitroEngine(
 
         private fun openNativePanel(url: String): Boolean = NativePanels.open(vitroView, url, container.width / vitroView.dp,
             origin = currentOrigin.takeIf { client != null }, storage = recorder,
-            shown = { leaveNativeDashboard(); showVitroLayer(); host.onPageStart(url); host.onLocationChange(url); signalReady("panel") },
-            toFrontend = { leaveNativeDashboard(); openInFallback(it, VitroDrawing.NOT_A_DASHBOARD_PAGE) },
+            shown = { showVitroLayer(); host.onPageStart(url); host.onLocationChange(url); signalReady("panel") },
+            toFrontend = { openInFallback(it, VitroDrawing.NOT_A_DASHBOARD_PAGE) },
             moved = { p -> FrontendUrls.pathOn(currentOrigin, p)?.let { currentUrl = it; host.onLocationChange(it) } }, back = { goBack() },
         )
 

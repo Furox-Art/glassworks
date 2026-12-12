@@ -43,7 +43,7 @@ internal object NativePanels {
         return frontendReason(HistoryQuery.of(url, nowMs), widthCss, words)
     }
 
-    private fun frontendReason(q: HistoryQuery, widthCss: Float, words: (String) -> String): String? {
+    fun frontendReason(q: HistoryQuery, widthCss: Float, words: (String) -> String = { HaText.ui(it) }): String? {
         if (q.targets.keys.any { it != "entity_id" }) return "the ${panelName(q)} panel's device, area, floor or label targets"
         // The Logbook with nothing picked streams the whole home's activity: over a day of it (thousands of rows an hour
         // on a busy home, about 1.5 KB each, LogbookStreamProbe) is HA's frontend's, before anything streams. Picked
@@ -72,7 +72,7 @@ internal object NativePanels {
         if (initial.foreignDate || initial.targets.keys.any { it != "entity_id" }) return false
         storage.mount(origin) { prefs ->
             val query = prefs?.applyTo(initial)
-            if (query == null || frontendReason(query, w) { HaText.ui(it) } != null ||
+            if (query == null || frontendReason(query, w) != null ||
                 !view.showRecorderPanel(url, now, { FrontendUrls.pathOn(origin, it)?.let(toFrontend) }, { moved(it) }, back, wide = w > NARROW_MAX_CSS,
                     query = query, reroute = { path -> frontendReason(origin + path, w) })) {
                 toFrontend(url)

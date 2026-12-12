@@ -92,7 +92,8 @@ class HistoryPanelViewTest {
         )
     }
 
-    private fun panel(url: String = "/history?entity_id=$door&$range", wide: Boolean = false, reroute: (String) -> String? = { null }): HistoryPanelView {
+    private fun panel(url: String = "/history?entity_id=$door&$range", wide: Boolean = false,
+        types: List<String> = emptyList(), reroute: (String) -> String? = { null }): HistoryPanelView {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val session = testSession(
             store = store,
@@ -120,7 +121,9 @@ class HistoryPanelViewTest {
             watchConnection = { onChange -> connection += onChange; { connection -= onChange } },
         )
         val ctx = testContext(activity, store, session = session, viewIndex = -1)
-        val view = HistoryPanelView(ctx, HistoryQuery.of(url, nowMs), { frontend += it }, { navigated += it }, { backs++ }, wide, reroute)
+        val view = HistoryPanelView(ctx, HistoryQuery.of(url, nowMs).copy(
+            filters = dev.glassworks.engine.vitro.panels.RecorderFilters(types = types)),
+            { frontend += it }, { navigated += it }, { backs++ }, wide, reroute, java.util.concurrent.Executor { it.run() })
         activity.setContentView(FrameLayout(activity).apply { addView(view, ViewGroup.LayoutParams(-1, -1)) })
         idle()
         return view
@@ -679,6 +682,23 @@ class HistoryPanelViewTest {
         (all(view).filterIsInstance<TextView>().single { it.text.toString() == label }.parent as View).performClick()
         idle()
         assertEquals(listOf("/history?entity_id=$door&$range"), frontend)
+    }
+
+    @Test
+    fun changingTheRangeClearsTheOldChartWhileSavedTypesResolve() {
+        putDoor()
+        pickerAsked = ArrayList()
+        val view = panel(wide = true, types = listOf("binary_sensor"))
+        subs.single().onEvent(doorStream("off" to nowMs), true)
+        answerStats()
+        assertEquals(1, charts(view).size)
+        pickerHeld = ArrayList()
+        all(view).first { it.contentDescription == HaText.ui("ui.common.next") }.performClick()
+        idle()
+        assertEquals(1, pickerHeld!!.size)
+        assertTrue("the old chart cannot appear under the new dates", charts(view).isEmpty())
+        answerPicker()
+        assertEquals(2, subs.size)
     }
 
     @Test

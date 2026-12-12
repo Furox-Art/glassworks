@@ -7,6 +7,8 @@ package dev.glassworks.engine.vitro.parity
 import dev.glassworks.engine.vitro.model.LovelaceResource
 import dev.glassworks.testing.RepoFiles
 import org.json.JSONArray
+import dev.glassworks.engine.vitro.panels.HistoryQuery
+import dev.glassworks.engine.vitro.panels.RecorderPreferences
 import org.json.JSONObject
 import java.io.File
 import java.util.zip.CRC32
@@ -247,6 +249,13 @@ data class ParityCase(
     val panelSearch: String? = null,
     val recorder: JSONObject? = null,
 ) {
+    /** Mount with the same saved selections for route classification and rendering. */
+    fun recorderQuery(now: Long): HistoryQuery {
+        val items = JSONObject()
+        recorder?.let { saved -> saved.keys().forEach { items.put(it, saved.get(it).toString()) } }
+        return RecorderPreferences.parse(items).applyTo(HistoryQuery.of(requireNotNull(panel), now))
+    }
+
     fun runsOn(frame: ParityFrame) = frames == null || frame.id in frames
 
     /** The frame ids this case lists that aren't in frames.json: a typo ("sl") would otherwise skip the case. */
@@ -372,7 +381,8 @@ object ParityRoute {
         case.panel?.let { url ->
             // Without a frame (the route dump), use the case's narrowest frame.
             val width = frame?.width ?: case.frames?.let { ids -> ParityFrame.load().filter { it.id in ids }.minOfOrNull { it.width } }
-            val why = dev.glassworks.engine.vitro.panels.NativePanels.frontendReason(url, width?.toFloat() ?: Float.MAX_VALUE)
+            val now = frame?.let { ParityReference.find(root, it, case)?.now } ?: dev.glassworks.engine.vitro.VitroClock.now()
+            val why = dev.glassworks.engine.vitro.panels.NativePanels.frontendReason(case.recorderQuery(now), width?.toFloat() ?: Float.MAX_VALUE)
             return if (why == null) NATIVE to null else FRONTEND to "HA's ${url.removePrefix("/").substringBefore('?')} panel: $why"
         }
         // A view HA's `original-states` strategy generates is routed as Vitro generates it (ParityStrategy).

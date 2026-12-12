@@ -86,6 +86,8 @@ internal class RecorderStorage(
 
         private fun finish(value: RecorderPreferences?) {
             if (finished) return
+            // Only cache successful snapshots. A lost session or unavailable helper may recover on the next mount.
+            if (value == null) reads.remove(origin)
             result = value
             release()
             deliver(value)

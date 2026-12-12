@@ -526,6 +526,27 @@ class VitroFallbackReturnTest {
         assertEquals(living, host.locations.last())
     }
 
+    @Test fun aDashboardRefreshCannotReclaimTheRouteWhileRecorderStorageIsPending() {
+        var answer: ((JSONObject?) -> Unit)? = null
+        val fb = RecordingEngine().apply { recorderResponse = { answer = it } }
+        val page = readyPage(fb)
+        val view = vitroView(page)
+        val history = "$base/history?back=1"
+        page.load(history)
+        val before = host.locations.size
+        view.setDashboard(view.dashboard!!, "living")
+        idle()
+        assertEquals("the dashboard no longer owns the route", before, host.locations.size)
+        answer!!(JSONObject())
+        idle()
+        assertNotNull(view.nativePanel)
+        assertEquals(history, host.locations.last())
+        page.goBack()
+        idle()
+        assertNull(view.nativePanel)
+        assertEquals(living, host.locations.last())
+    }
+
     @Test fun theDashboardUnderTheHistoryPanelReportsNoLocationWhenItsConfigChanges() {
         val fb = RecordingEngine()
         val page = readyPage(fb)

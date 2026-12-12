@@ -46,10 +46,10 @@ class LogbookPanelViewTest {
 
     private fun panel(
         path: String = url, wide: Boolean = false, budget: Long = Long.MAX_VALUE, causes: List<String> = emptyList(),
+        store: EntityStore = EntityStore(),
         reroute: (String) -> String? = { null }, worker: java.util.concurrent.Executor = java.util.concurrent.Executor { it.run() },
     ): LogbookPanelView {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val store = EntityStore()
         val session = testSession(store = store, now = { now }, subscribeWsFresh = { message, event, error ->
             val sub = Sub(message(), event, error)
             subs += sub
@@ -81,6 +81,21 @@ class LogbookPanelViewTest {
     private fun events(count: Int) = JSONObject().put("events", JSONArray().apply {
         repeat(count) { put(JSONObject().put("when", now / 1000 - count + it).put("entity_id", "light.kitchen").put("state", "on")) }
     })
+
+    @Test
+    fun unchangedUsersDoNotDiscardTheLastFilteredChunk() {
+        val work = mutableListOf<Runnable>()
+        val store = EntityStore()
+        val v = panel(store = store, causes = listOf("other"), worker = java.util.concurrent.Executor { work += it })
+        subs.single().event(events(1), true)
+        work.removeAt(0).run()
+        settle(v) // The snapshot has queued its cause filter with the current users.
+        store.renotifyAll()
+        settle(v)
+        work.single().run()
+        settle(v)
+        assertTrue("the last filtered row renders after a display refresh", all(v).any { it is ListView && it.count == 1 })
+    }
 
     @Test
     fun causesFilterRowsWithoutRestrictingTheStreamToAnEntity() {
