@@ -162,6 +162,18 @@ class AreaCardTest {
     }
 
     @Test
+    fun aSensorOnAChildDeviceAppearsInItsParentsAreaSummary() {
+        kitchen()
+        HaDisplay.applyDevices(JSONArray("""[
+            {"id":"hub","area_id":"kitchen"},{"id":"probe","parent_device_id":"hub"}
+        ]"""))
+        HaDisplay.applyRegistry(JSONObject("""{"entities":[{"ei":"sensor.probe","di":"probe"}]}"""))
+        store.putLocal(EntityState("sensor.probe", "21", mapOf("device_class" to "temperature", "unit_of_measurement" to "°C")))
+        val card = card("""{"type":"area","area":"kitchen","sensor_classes":["temperature"]}""")
+        assertEquals(listOf("Kitchen", "21\u00A0°C"), shownTexts(card))
+    }
+
+    @Test
     fun anActiveAlertIsABoxOverTheHeaderOrABadgeWhenCompact() {
         kitchen()
         HaDisplay.applyRegistry(JSONObject().put("entities", JSONArray()
