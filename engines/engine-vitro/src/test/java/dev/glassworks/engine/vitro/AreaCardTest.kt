@@ -39,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * HA 2026's area card: the area's icon from the area registry over a tile row, the `sensor_classes` line and the
- * `alert_classes` boxes from the area's entities (its own or its device's area), and HA's grid size.
+ * `alert_classes` boxes from the area's entities (own, device or parent device area), and HA's grid size.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)

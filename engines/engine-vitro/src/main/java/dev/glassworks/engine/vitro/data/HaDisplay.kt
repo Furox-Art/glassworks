@@ -240,10 +240,12 @@ object HaDisplay {
     /** [deviceId]'s name (`name_by_user`, else `name`), or null. */
     fun deviceName(deviceId: String): String? = devices[deviceId]
 
-    /** The area [entityId] is in: its own, else its device's (HA's `getEntityContext`). */
+    /** HA's `getEntityAreaId` and `getDeviceAreaId` stop at the immediate parent, regardless of the name chain. */
     fun areaOf(entityId: String): String? {
         val e = registry[entityId] ?: return null
-        return e.areaId ?: e.deviceId?.let { deviceAreas[it] }
+        return e.areaId ?: e.deviceId?.let { device ->
+            deviceAreas[device] ?: deviceParents[device]?.let { deviceAreas[it] }
+        }
     }
 
     /**
