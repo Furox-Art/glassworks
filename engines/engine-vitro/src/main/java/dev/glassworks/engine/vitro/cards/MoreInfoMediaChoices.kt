@@ -15,6 +15,9 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import dev.glassworks.engine.vitro.data.EntityState
 import dev.glassworks.engine.vitro.data.HaText
+import dev.glassworks.engine.vitro.panels.search.FuseIndex
+import dev.glassworks.engine.vitro.panels.search.FuseKey
+import dev.glassworks.engine.vitro.panels.search.MultiTermSearch
 import org.json.JSONObject
 
 /** HA's Source and Sound mode buttons. Up to four items use a dropdown, longer lists a searchable, unsorted picker. */
@@ -78,12 +81,22 @@ internal class MediaChoices(private val host: MoreInfoHost, private val id: Stri
         body.addView(filter, MATCH_PARENT, WRAP_CONTENT)
         val choices = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(choices, MATCH_PARENT, WRAP_CONTENT)
-        // Keep the query as HA refreshes the options. Shared fuzzy matching follows in #1986.
+        // ha-picker-combo-box's default keys. Media's computeAttributeItems supplies no secondary text.
+        val keys = listOf(FuseKey("primary", 10.0), FuseKey("secondary", 7.0), FuseKey("id", 3.0))
+        var ids = emptyList<String>()
+        var names = emptyList<String>()
+        var index: FuseIndex? = null
         fun applyFilter() {
             val query = filter.text.toString().trim()
+            // Match each term as HA does, then keep the player's order by filtering rows in place.
+            val matches = if (query.isEmpty()) null else {
+                val current = index ?: FuseIndex(keys, ids.mapIndexed { i, id ->
+                    mapOf("id" to id, "primary" to names[i])
+                }).also { index = it }
+                MultiTermSearch.sorted(current, query) { ids[it] }.toSet()
+            }
             for (i in 0 until choices.childCount) {
-                val row = choices.getChildAt(i) as android.widget.TextView
-                row.visibility = if (row.text.contains(query, ignoreCase = true)) View.VISIBLE else View.GONE
+                choices.getChildAt(i).visibility = if (matches == null || i in matches) View.VISIBLE else View.GONE
             }
         }
         var previous: EntityState? = null
@@ -101,7 +114,13 @@ internal class MediaChoices(private val host: MoreInfoHost, private val id: Stri
                 return
             }
             choices.removeAllViews()
-            labels(state, attribute, items).forEachIndexed { i, label ->
+            val translated = labels(state, attribute, items)
+            if (items != ids || translated != names) {
+                ids = items
+                names = translated
+                index = null
+            }
+            translated.forEachIndexed { i, label ->
                 val value = items[i]
                 val current = value == state.attributes[attribute]
                 cssLine(ctx, 16f, if (current) ctx.theme.primaryColor else ctx.theme.primaryTextColor).apply {
