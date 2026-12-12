@@ -179,6 +179,26 @@ class VitroRender(
         return r - slot.x > 1.0 && l - slot.x < slot.w - 1.0 && b - slot.y > 1.0 && t - slot.y < slot.h - 1.0
     }
 
+    /**
+     * HA's Range.getBoundingClientRect spans every line of the match. Take the leftmost start among those lines
+     * and the midpoint between the first and last line centers. The first line may start partway through a view.
+     */
+    fun rangeMetrics(vt: VitroText, start: Int, last: Int): Triple<Double, Double, Double> {
+        val first = textMetrics(vt, start)
+        val layout = vt.layout ?: return first
+        val from = layout.getLineForOffset(start)
+        val to = layout.getLineForOffset(last)
+        if (from == to) return first
+        var left = first.first
+        var lastCenter = first.second
+        for (line in from + 1..to) {
+            val (x, center) = textMetrics(vt, layout.getLineStart(line))
+            left = minOf(left, x)
+            lastCenter = center
+        }
+        return Triple(left, (first.second + lastCenter) / 2, first.third)
+    }
+
     /** Where offset [o] of [vt]'s text sits (left, vertical center, CSS px, in the page) and its font size (CSS px). */
     fun textMetrics(vt: VitroText, o: Int): Triple<Double, Double, Double> {
         val (vx, vy) = ParityViews.contentOrigin(root, vt.view)

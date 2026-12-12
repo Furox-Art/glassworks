@@ -59,7 +59,7 @@ data class ParityMeasure(
     val slotsVitro: Int get() = vitroSlots.size
 
     val fontDelta: Double get() = texts.mapNotNull { t -> t.sizeVitro?.let { abs(it - t.sizeHa) } }.maxOrNull() ?: 0.0
-    val positionDelta: Double get() = texts.mapNotNull { t -> if (t.dx == null || t.dy == null) null else max(abs(t.dx), abs(t.dy)) }.maxOrNull() ?: 0.0
+    val positionDelta: Double get() = texts.maxOfOrNull { max(abs(it.dx ?: 0.0), abs(it.dy ?: 0.0)) } ?: 0.0
     val missingTexts: List<String> get() = texts.filter { !it.found }.map { it.text }
 
     /** HA texts Vitro holds but cuts with an ellipsis here: noted, not judged ([TextCheck.elided]). */
@@ -149,6 +149,24 @@ object ParityCompare {
         }
     }
 
+    /**
+     * Only disambiguate repeated, whole labels with a copy for every HA run in this slot. A floating date can
+     * precede its inline copy in the view tree, and a clamped paragraph can precede an identical uncut one.
+     * A unique action keeps its measured displacement however far it is from HA's position.
+     */
+    private fun closestCopy(
+        render: VitroRender, slot: CssRect, t: RefText, needle: String, count: Int,
+        candidates: List<VitroText>, used: Map<VitroText, Int>,
+    ): VitroText? {
+        if (count < 2) return null
+        val copies = candidates.filter { it.normalized == needle && shownOccurrence(render, it, needle, 0, slot) == 0 }
+        if (copies.size != count) return null
+        return copies.filterNot { it in used }.minByOrNull { vt ->
+            val (x, center) = render.rangeMetrics(vt, vt.offsets.first(), vt.offsets.last())
+            abs(x - slot.x - t.box.x) + abs(center - slot.y - t.box.y - t.box.h / 2)
+        }
+    }
+
     private val emptyPixelDiff: PixelDiff by lazy {
         PixelDiff(0.0, 0.0, 0.0, Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
     }
@@ -182,7 +200,9 @@ object ParityCompare {
             val c = claimed.getOrPut(vt) { BooleanArray(vt.normalized.length) }
             for (k in idx until minOf(idx + len, c.size)) c[k] = true
         }
-        for (t in ref.texts) {
+        val references = ref.texts
+        val counts = references.groupingBy { it.slot to it.text }.eachCount()
+        for (t in references) {
             val needle = t.text.replace(Regex("[\\s\\u00A0]+"), " ").trim()
             // A run of only whitespace matches anywhere and consumes nothing (and at 0 would read offsets[-1]).
             if (needle.isEmpty()) continue
@@ -193,11 +213,13 @@ object ParityCompare {
             var hit: Pair<VitroText, Int>? = null
             var elidedHit: Pair<VitroText, Int>? = null
             val slotV = render.slots.getOrNull(t.slot)
+            val copy = slotV?.let { closestCopy(render, it, t, needle, counts.getValue(t.slot to t.text), candidates, used) }
+            val search = if (copy == null) candidates else listOf(copy)
             // The text as HA wrote it before a case-folded match: HA's "Entities" chip is Vitro's "Entities" chip, not
             // the lowercase word in a sentence an earlier view holds ("Select areas, devices, entities or labels…").
             // Within each pass the views keep their order (a tile's state "Heat" before its dropdown's "Heat").
             for (exact in listOf(true, false)) {
-                for (vt in candidates) {
+                for (vt in search) {
                     val idx = shownOccurrence(render, vt, needle, used[vt] ?: 0, slotV, exact)
                     if (idx < 0) continue
                     val cut = ParityViews.elided(vt, vt.offsets[idx], vt.offsets[idx + needle.length - 1] + 1) && !haCut
@@ -221,9 +243,11 @@ object ParityCompare {
             used[vt] = idx + needle.length
             claim(vt, idx, needle.length)
             val start = vt.offsets[idx]
-            val (x, center, size) = render.textMetrics(vt, start)
+            val (x, center, size) = render.rangeMetrics(vt, start, vt.offsets[idx + needle.length - 1])
             val slotAt = render.slots[t.slot]
-            texts += TextCheck(t.text, t.size, size, (x - slotAt.x) - t.box.x, (center - slotAt.y) - (t.box.y + t.box.h / 2))
+            // HA records the full range even behind an overflow clip. Its visible left edge is unknown.
+            val dx = if (haCut) null else (x - slotAt.x) - t.box.x
+            texts += TextCheck(t.text, t.size, size, dx, (center - slotAt.y) - (t.box.y + t.box.h / 2))
         }
         // A reference at the capture's cap may lack texts HA shows: Vitro's beyond it can't be told from those.
         val capped = ref.textsCapped
