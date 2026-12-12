@@ -13,6 +13,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.TextView
 import dev.glassworks.engine.vitro.data.EntityState
 import dev.glassworks.engine.vitro.data.HaText
 import dev.glassworks.engine.vitro.panels.search.FuseIndex
@@ -99,6 +100,16 @@ internal class MediaChoices(private val host: MoreInfoHost, private val id: Stri
                 choices.getChildAt(i).visibility = if (matches == null || i in matches) View.VISIBLE else View.GONE
             }
         }
+        fun newRow(value: String) = cssLine(ctx, 16f, ctx.theme.primaryTextColor).apply {
+            tag = value
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            isFocusable = true
+            applyHaRipple(this, ctx.px(8f).toFloat(), ctx.theme.dark)
+            setOnGuardedClick {
+                pick(value)
+                host.closeChild()
+            }
+        }
         var previous: EntityState? = null
         fun bind(state: EntityState?) {
             if (state == null || state.state == "unavailable" || !state.supports(feature)) {
@@ -113,28 +124,33 @@ internal class MediaChoices(private val host: MoreInfoHost, private val id: Stri
                 host.closeChild()
                 return
             }
-            choices.removeAllViews()
             val translated = labels(state, attribute, items)
             if (items != ids || translated != names) {
                 ids = items
                 names = translated
                 index = null
             }
+            // Keep unchanged rows attached through playback and selection updates. Key by
+            // the raw service value since distinct values can have the same translated label.
             translated.forEachIndexed { i, label ->
                 val value = items[i]
-                val current = value == state.attributes[attribute]
-                cssLine(ctx, 16f, if (current) ctx.theme.primaryColor else ctx.theme.primaryTextColor).apply {
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    isSelected = current
-                    isFocusable = true
-                    text = label
-                    applyHaRipple(this, ctx.px(8f).toFloat(), ctx.theme.dark)
-                    setOnGuardedClick {
-                        pick(value)
-                        host.closeChild()
-                    }
-                    choices.addView(this, MATCH_PARENT, ctx.px(48f))
+                val old = (i until choices.childCount).firstOrNull { choices.getChildAt(it).tag == value }
+                val row = if (old == null) newRow(value) else choices.getChildAt(old) as TextView
+                if (old != i) {
+                    if (old != null) choices.removeViewAt(old)
+                    choices.addView(row, i, LinearLayout.LayoutParams(MATCH_PARENT, ctx.px(48f)))
                 }
+                if (!label.contentEquals(row.text)) row.text = label
+                val selected = value == state.attributes[attribute]
+                if (row.isSelected != selected) {
+                    row.isSelected = selected
+                    row.setTextColor(if (selected) ctx.theme.primaryColor else ctx.theme.primaryTextColor)
+                }
+            }
+            // A removed option won't receive the gesture's final up event.
+            for (i in choices.childCount - 1 downTo items.size) {
+                choices.getChildAt(i).isPressed = false
+                choices.removeViewAt(i)
             }
             applyFilter()
         }
