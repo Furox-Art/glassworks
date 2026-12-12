@@ -243,6 +243,43 @@ class Catalogs(unittest.TestCase):
             self.assertTrue(any(f'{want}: not text a person reads' in p for p in problems), (want, problems))
         self.assertEqual(8, len(problems), problems)
 
+    def test_a_panes_words(self):
+        r = Repo({'demo.title': 'Timers'})
+        self.addCleanup(r.close)
+        pane = 'panes/timers/src/main/java/dev/glassworks/timers'
+        write(r.root, f'{pane}/pane.json', {
+            'id': 'timers', 'name': 'Timers', 'does': 'Kitchen timers on the panel.', 'requires': [], 'status': 'beta',
+            'docs': 'docs/timers.md', 'blueprints': [{'file': 'blueprints/done.yaml', 'summary': 'Say when a timer is done'},
+                                                     {'file': 'blueprints/start.yaml', 'summary': 'Start one by voice'}]})
+        # any order, any part: a summary goes with its blueprint's file
+        write(r.root, f'{pane}/words/de.json', {
+            'name': 'Timer', 'does': 'Küchentimer auf dem Panel.',
+            'blueprints': [{'file': 'blueprints/start.yaml', 'summary': 'Einen per Sprache starten'}]})
+        self.assertEqual((0, []), r.problems())
+        write(r.root, f'{pane}/words/de.json', {
+            'id': 'uhr', 'status': 'stable', 'docs': 'x', 'name': '',
+            'blueprints': [{'file': 'blueprints/old.yaml', 'summary': 'x'}, {'summary': 'ohne'},
+                           {'file': 'blueprints/done.yaml', 'summary': ''}, {'file': 'blueprints/done.yaml', 'url': 'x'}, 'x']})
+        write(r.root, f'{pane}/words/en.json', {'name': 'Timers'})
+        write(r.root, f'{pane}/words/README.md', 'not a language')
+        code, problems = r.problems()
+        self.assertEqual(1, code)
+        for want in ('de.json: id: not text a person reads', 'de.json: status: not text a person reads',
+                     'de.json: docs: not text a person reads', 'de.json: name: should be text, as in pane.json',
+                     "blueprints[0].file: names no blueprint of pane.json ('blueprints/old.yaml')",
+                     'blueprints[1].file: names no blueprint of pane.json (None)',
+                     'blueprints[2].summary: should be text', 'blueprints[3].file: blueprints/done.yaml twice',
+                     'blueprints[3].url: not text a person reads', 'blueprints[4]: should be an object',
+                     'en.json: not <lang>.json for a translation', 'README.md: not <lang>.json for a translation'):
+            self.assertTrue(any(want in p for p in problems), (want, problems))
+        self.assertEqual(12, len(problems), problems)
+        write(r.root, f'{pane}/words/de.json', '{"name": ')
+        (r.root / pane / 'words/en.json').unlink()
+        (r.root / pane / 'words/README.md').unlink()
+        code, problems = r.problems()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn('de.json: not JSON beside a pane.json', problems[0])
+
     def test_the_repo_passes(self):
         import io
         from contextlib import redirect_stdout
