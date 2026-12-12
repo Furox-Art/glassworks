@@ -192,6 +192,24 @@ adb unroot                                 # put adbd back the way it was
 If `adb root` is refused, SONOFF's own `su` works instead:
 `adb shell "su -c sh" < frames/sonoff-nspanel-pro-120/tools/radio-probe.sh > radio-probe.txt`.
 
+On Windows, in PowerShell (7 or Windows PowerShell 5.1), with the script downloaded next to you:
+
+```powershell
+Invoke-WebRequest -UseBasicParsing -OutFile radio-probe.sh -Uri https://raw.githubusercontent.com/GlassworksHQ/glassworks/main/frames/sonoff-nspanel-pro-120/tools/radio-probe.sh
+adb root; adb wait-for-device
+Get-Content radio-probe.sh -Raw | adb shell "tr -d '\015' | sh" | Out-File -Encoding utf8 radio-probe.txt
+adb unroot
+```
+
+PowerShell has no `<` redirection, so the script is piped in instead. `tr -d '\015'` runs on the panel and
+drops any carriage returns PowerShell adds. `Out-File -Encoding utf8` stops Windows PowerShell 5.1 from writing
+UTF-16. Until this PR merges, the script is on the `edu/nspanel-zigbee-radio` branch: put that in the URL in
+place of `main`. If `adb root` is refused, use `"tr -d '\015' | su -c sh"` in the third line.
+
+Either way, close any Kiln tab first, because Kiln holds the panel's USB connection. A panel that Kiln
+installed checks USB debugging keys, so the first `adb` command shows an "Allow USB debugging?" prompt on
+the panel; tap **Allow**.
+
 | Step | What it reads | What it answers |
 |---|---|---|
 | 1 | `id`, four `getprop` values, `getenforce`, three lines of `ps -A -o pid= -o stat= -o args=` | Root, firmware version, and the `ps` format the agent parses |
