@@ -492,7 +492,8 @@ def frame_words_problems(where: str, path: str, value, english, forms: set, titl
 
 # Where pane.json files are (packages/frame-card/scripts/panes.mjs's MODULE_ROOTS), and the parts of one a person
 # reads: its name, its one line, and each blueprint's summary. Its id, stage, hardware, frame, docs path and the
-# blueprints' files are data. A pane's words go in `words/<lang>.json` beside its pane.json and icon.svg.
+# blueprints' files are data. A pane's words go in `words/<lang>.json` beside its pane.json and icon.svg; a blueprint's
+# summary there goes with its `file`, pane.json's id for it, so the list's order doesn't matter.
 PANE_ROOTS = ('libs', 'core', 'pane-api', 'engines', 'panes', 'frames')
 PANE_TEXT = ('name', 'does', 'blueprints')
 NOT_WALKED = {'build', '.gradle', '.kotlin', 'node_modules', '.git'}
@@ -531,9 +532,37 @@ def check_pane_words(root: Path, languages: dict) -> list[str]:
                     problems.append(f'{where}: {k}: not text a person reads ({", ".join(PANE_TEXT)} are)')
                 elif k not in english:
                     problems.append(f'{where}: {k}: pane.json has none')
+                elif k == 'blueprints':
+                    problems += blueprint_words_problems(where, v, english[k])
                 else:
                     problems += frame_words_problems(where, k, v, english[k], set(), False, 'pane.json')
     return problems
+
+
+def blueprint_words_problems(where: str, value, english) -> list[str]:
+    """A words file's blueprints: a list of `{file, summary}`, each `file` one of pane.json's blueprints, once."""
+    files = {b.get('file') for b in english if isinstance(b, dict)} if isinstance(english, list) else set()
+    if not isinstance(value, list):
+        return [f'{where}: blueprints: should be a list of {{file, summary}}']
+    out, seen = [], set()
+    for i, b in enumerate(value):
+        at = f'blueprints[{i}]'
+        if not isinstance(b, dict):
+            out.append(f'{where}: {at}: should be an object with a file and a summary')
+            continue
+        f = b.get('file')
+        if f not in files:
+            out.append(f'{where}: {at}.file: names no blueprint of pane.json ({f!r})')
+        elif f in seen:
+            out.append(f'{where}: {at}.file: {f} twice')
+        seen.add(f)
+        for k, v in b.items():
+            if k == 'summary':
+                if not isinstance(v, str) or not v.strip():
+                    out.append(f'{where}: {at}.summary: should be text, as in pane.json')
+            elif k != 'file':
+                out.append(f'{where}: {at}.{k}: not text a person reads')
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ the ratchet
