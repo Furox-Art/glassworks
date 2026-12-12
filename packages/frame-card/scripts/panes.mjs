@@ -68,6 +68,7 @@ export function paneFiles(repo = REPO) {
 
 /** The languages a pane's words file may be in: languages.json's tags (pane-api's), English left out (it's pane.json). */
 export function wordLanguages(repo = REPO) {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- the repo's own languages.json, at a fixed path under the repo root
   const data = JSON.parse(readFileSync(join(repo, 'pane-api/src/main/resources/dev/glassworks/i18n/languages.json'), 'utf8'));
   return new Set(Object.keys(data).filter((tag) => !tag.startsWith('_') && tag !== 'en'));
 }
@@ -81,20 +82,28 @@ export function wordLanguages(repo = REPO) {
  * anything else fails the build, as check.py fails the check.
  */
 export function paneWords(dir, languages = wordLanguages()) {
+  // [dir] is a pane.json's folder, found by paneFiles under the repo's modules; `words` is a fixed name in it.
   const folder = join(dir, 'words');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a pane's own words folder (above)
   if (!existsSync(folder)) return undefined;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- the same folder: refused unless a real folder, not a link
   if (!lstatSync(folder).isDirectory()) throw new Error(`${folder}: not a folder`);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- the same folder, checked just above
   const root = realpathSync(folder);
   const out = {};
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- the same folder, checked just above
   for (const name of readdirSync(folder).sort()) {
     const lang = name.endsWith('.json') ? name.slice(0, -'.json'.length) : '';
     if (!languages.has(lang)) continue;
     const file = join(folder, name);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- <lang>.json for a languages.json tag, directly in the folder
     if (!lstatSync(file).isFile()) throw new Error(`${file}: not a regular file`);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- the same file, a regular file (above)
     const real = realpathSync(file);
     if (dirname(real) !== root) throw new Error(`${file}: outside its words folder`);
     let data;
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- a regular file whose real path is directly in the words folder (above)
       data = JSON.parse(readFileSync(real, 'utf8'));
     } catch (e) {
       throw new Error(`${file}: not JSON (${e.message})`);
