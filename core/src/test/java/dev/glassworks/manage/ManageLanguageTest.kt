@@ -52,6 +52,23 @@ class ManageLanguageTest {
         assertTrue(pages.about(status, viewer).contains("Dieses Panel und seine Software."))
     }
 
+    /** The Log's search finds a source by the word the page shows for it, and by its stored English name. */
+    @Test fun logSearchFindsASourceByItsShownWordAndItsEnglishName() {
+        val dir = java.nio.file.Files.createTempDirectory("log").toFile()
+        val now = 1_800_000_000_000L
+        val log = ManageLog(dir, clock = { now })
+        log.append(LogEntry(now - 2_000, LogEntry.Level.INFO, LogSource.SCREEN, "dimmed"))
+        log.append(LogEntry(now - 1_000, LogEntry.Level.INFO, LogSource.WIFI, "connected"))
+        Language.android = { Locale.US }
+        Language.setProfile("de")
+        assertEquals(listOf("dimmed"), log.read(search = "bildschirm").map { it.text })
+        assertEquals("the stored English name still finds it", listOf("dimmed"), log.read(search = "Screen").map { it.text })
+        assertEquals(listOf("connected"), log.read(search = "WLAN").map { it.text })
+        Language.setProfile(null)
+        assertEquals("an English panel doesn't match the German word", emptyList<String>(), log.read(search = "Bildschirm").map { it.text })
+        dir.deleteRecursively()
+    }
+
     @Test fun overviewTilesFollowThePanelLanguageAndNumberFormat() {
         fun memory() = AppManage.memoryTile(4_000_000_000L, 1_500_000_000L)
         Language.setProfile("en")
